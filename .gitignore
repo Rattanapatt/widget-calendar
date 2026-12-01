@@ -1,0 +1,39 @@
+# CMake build output (includes the fxc-generated shader headers in build/shaders/)
+build/
+out/
+CMakeUserPresets.json
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+CTestTestfile.cmake
+Testing/
+compile_commands.json
+
+# Visual Studio / MSVC
+.vs/
+*.user
+*.suo
+*.sln.docstates
+*.vcxproj.filters
+ipch/
+*.ipch
+*.aps
+*.pdb
+*.ilk
+*.obj
+*.iobj
+*.ipdb
+*.exp
+*.lib
+*.exe
+*.cso
+
+# VS Code (keep shared settings if you add them deliberately)
+.vscode/*
+!.vscode/settings.json
+!.vscode/extensions.json
+
+# OS clutter
+Thumbs.db
+Desktop.ini
+.DS_Store
