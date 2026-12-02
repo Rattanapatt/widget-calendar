@@ -49,7 +49,7 @@ bool AppWindow::Create(HINSTANCE instance, HWND desktopHost, const WidgetOptions
         registered = true;
     }
 
-    year_ = options.year;
+    view_ = options.view;
     weekStart_ = options.weekStart;
     locked_ = options.locked;
     params_ = options.layout;
@@ -154,19 +154,72 @@ void AppWindow::Redraw() {
 }
 
 void AppWindow::Render() {
-    const cal::YearGrid grid = cal::buildYearGrid(year_, Today(), weekStart_);
-    renderer_.Render(grid, layout_, theme_, glass_, ScreenTopLeft());
+    ViewModel model;
+    model.mode = view_.mode;
+    if (view_.mode == ViewMode::Year)
+        model.year = cal::buildYearGrid(view_.year, Today(), weekStart_);
+    else
+        model.month = cal::buildMonthGrid(view_.year, view_.month, Today(), weekStart_);
+    renderer_.Render(model, layout_, theme_, glass_, ScreenTopLeft());
 }
 
-void AppWindow::SetYear(int year) {
-    if (year < 1 || year > 9999 || year == year_) return;
-    year_ = year;
+void AppWindow::SetView(const ViewState& view) {
+    if (view.year < 1 || view.year > 9999 || view.month < 1 || view.month > 12) return;
+    if (view.mode == view_.mode && view.year == view_.year && view.month == view_.month) return;
+    view_ = view;
     Redraw();
 }
 
-HitTarget AppWindow::HitTestClient(POINT client) const {
+void AppWindow::Navigate(int delta) {
+    ViewState next = view_;
+    if (next.mode == ViewMode::Year) {
+        next.year += delta;
+    } else {
+        const int index = next.year * 12 + (next.month - 1) + delta;  // months since year 0
+        next.year = index / 12;
+        next.month = index % 12 + 1;
+    }
+    SetView(next);
+}
+
+void AppWindow::ShowToday() {
+    const cal::Date today = Today();
+    SetView({view_.mode, today.year, today.month});
+}
+
+void AppWindow::OnDayChanged(const cal::Date& before, const cal::Date& now) {
+    const bool showingBefore = view_.mode == ViewMode::Year
+                                   ? view_.year == before.year
+                                   : view_.year == before.year && view_.month == before.month;
+    if (showingBefore) SetView({view_.mode, now.year, now.month});
+    Redraw();  // today's dot moved even if the page didn't
+}
+
+Hit AppWindow::HitTestClient(POINT client) const {
     const float toDip = USER_DEFAULT_SCREEN_DPI / static_cast<float>(dpi_);
-    return hitTest(layout_, static_cast<float>(client.x) * toDip, static_cast<float>(client.y) * toDip);
+    return hitTest(layout_, view_.mode, static_cast<float>(client.x) * toDip,
+                   static_cast<float>(client.y) * toDip);
+}
+
+bool AppWindow::HandleClick(const Hit& hit) {
+    switch (hit.target) {
+        case HitTarget::Prev: Navigate(-1); return true;
+        case HitTarget::Next: Navigate(+1); return true;
+        case HitTarget::MonthLabel: SetView({ViewMode::Month, view_.year, hit.month}); return true;
+        case HitTarget::Title: SetView({ViewMode::Year, view_.year, view_.month}); return true;
+        case HitTarget::WeekStartSunday:
+        case HitTarget::WeekStartMonday: {
+            const int weekStart = hit.target == HitTarget::WeekStartSunday ? 0 : 1;
+            if (weekStart != weekStart_) {
+                weekStart_ = weekStart;
+                events_.OnWeekStartChanged(weekStart);
+                Redraw();
+            }
+            return true;
+        }
+        case HitTarget::None: break;
+    }
+    return false;
 }
 
 void AppWindow::EndDrag(bool commit) {
@@ -236,7 +289,7 @@ LRESULT AppWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
                 POINT pt;
                 GetCursorPos(&pt);
                 ScreenToClient(hwnd_, &pt);
-                if (HitTestClient(pt) != HitTarget::None) {
+                if (HitTestClient(pt).target != HitTarget::None) {
                     SetCursor(LoadCursorW(nullptr, IDC_HAND));
                     return TRUE;
                 }
@@ -249,11 +302,7 @@ LRESULT AppWindow::HandleMessage(UINT msg, WPARAM wParam, LPARAM lParam) {
 
         case WM_LBUTTONDOWN: {
             const POINT client{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
-            switch (HitTestClient(client)) {
-                case HitTarget::PrevYear: SetYear(year_ - 1); return 0;
-                case HitTarget::NextYear: SetYear(year_ + 1); return 0;
-                case HitTarget::None: break;
-            }
+            if (HandleClick(HitTestClient(client))) return 0;
             if (!locked_) {
                 dragging_ = true;
                 GetCursorPos(&dragCursorStart_);

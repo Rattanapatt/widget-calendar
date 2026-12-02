@@ -37,32 +37,69 @@ struct LayoutParams {
     float cornerRadius = 18.0f;
 };
 
+enum class ViewMode { Year, Month };
+
+// One layout covers both views; the panel size is the same so the widget doesn't jump on the
+// desktop when switching.
 struct Layout {
     float width = 0, height = 0;
     float cornerRadius = 0;
 
-    // Header
+    // Year view header: ‹ 2026 ›
     RectF yearText;
     RectF prevArrow;  // also the click target
     RectF nextArrow;
 
-    // Weekday initials row
+    // Weekday initials row (both views)
     float weekdayRowTop = 0, weekdayRowBottom = 0;
 
-    // Grid
+    // Year view grid (12 x 37)
     float gridLeft = 0, gridTop = 0, pitch = 0;
     float dotRadius = 0, todayRadius = 0, glowRadius = 0;
     float monthLabelLeft = 0, monthLabelRight = 0;
 
-    // Legend
+    // Month view header: ‹ March 2026 ›  ............  [S|M]
+    RectF monthTitle;  // click -> back to the year view
+    RectF monthPrevArrow;
+    RectF monthNextArrow;
+    RectF weekStartSunday;  // S|M toggle segments
+    RectF weekStartMonday;
+
+    // Month view grid (7 x up to 6), within the same area as the year grid
+    float monthGridLeft = 0, monthGridTop = 0, monthGridBottom = 0;
+    float monthColumnPitch = 0, monthRowPitch = 0;
+    float monthDotRadius = 0, monthTodayRadius = 0, monthGlowRadius = 0;
+
+    // Legend (both views)
     float legendCenterY = 0;
     float legendDotRadius = 0;
 
     float columnCenterX(int col) const { return gridLeft + pitch * (static_cast<float>(col) + 0.5f); }
     float rowCenterY(int row) const { return gridTop + pitch * (static_cast<float>(row) + 0.5f); }
+
+    // Year view: the label of month `monthIndex` (0 = Jan); clicking it opens that month.
+    RectF monthLabelRect(int monthIndex) const {
+        const float y = rowCenterY(monthIndex);
+        return {monthLabelLeft, y - pitch * 0.5f, monthLabelRight, y + pitch * 0.5f};
+    }
+
+    float monthColumnX(int col) const {
+        return monthGridLeft + monthColumnPitch * (static_cast<float>(col) + 0.5f);
+    }
+    // Rows are centred vertically, so 4-, 5- and 6-week months all sit in the middle.
+    float monthRowY(int row, int rowsUsed) const {
+        const float top = monthGridTop + (monthGridBottom - monthGridTop - monthRowPitch * static_cast<float>(rowsUsed)) * 0.5f;
+        return top + monthRowPitch * (static_cast<float>(row) + 0.5f);
+    }
 };
 
 Layout computeLayout(const LayoutParams& params);
 
-enum class HitTarget { None, PrevYear, NextYear };
-HitTarget hitTest(const Layout& layout, float xDip, float yDip);
+enum class HitTarget { None, Prev, Next, MonthLabel, Title, WeekStartSunday, WeekStartMonday };
+
+struct Hit {
+    HitTarget target = HitTarget::None;
+    int month = 0;  // 1..12 when target == MonthLabel
+};
+
+Hit hitTest(const Layout& layout, ViewMode view, float xDip, float yDip);

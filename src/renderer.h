@@ -20,6 +20,15 @@
 #include "layout.h"
 #include "wallpaper.h"
 
+#include <string>
+
+// What to draw: only the grid for `mode` is used.
+struct ViewModel {
+    ViewMode mode = ViewMode::Year;
+    cal::YearGrid year;
+    cal::MonthGrid month;
+};
+
 class Renderer {
 public:
     bool Initialize(HWND hwnd, UINT widthPx, UINT heightPx, float dpi);
@@ -30,7 +39,7 @@ public:
     void SetWallpaper(const WallpaperSource* source, float resolutionScale);
 
     // widgetScreenPos: top-left of the widget in screen pixels (the glass samples what's under it).
-    void Render(const cal::YearGrid& grid, const Layout& layout, const Theme& theme, const GlassParams& glass,
+    void Render(const ViewModel& view, const Layout& layout, const Theme& theme, const GlassParams& glass,
                 POINT widgetScreenPos);
 
 private:
@@ -47,9 +56,17 @@ private:
     void BackgroundPass(const Layout& layout, const Theme& theme, const GlassParams& glass, POINT widgetScreenPos);
     void SolidPanelPass(const Layout& layout, const Theme& theme);
     void GlassPass(const Layout& layout, const Theme& theme, const GlassParams& glass, POINT widgetScreenPos);
-    void ContentPass(const cal::YearGrid& grid, const Layout& layout, const Theme& theme);
+    void ContentPass(const ViewModel& view, const Layout& layout, const Theme& theme);
     HRESULT Present();
 
+    void DrawYearView(const cal::YearGrid& grid, const Layout& layout, const Theme& theme);
+    void DrawMonthView(const cal::MonthGrid& grid, const Layout& layout, const Theme& theme);
+    void DrawHeader(const std::wstring& title, const RectF& titleRect, const RectF& prev, const RectF& next,
+                    const Theme& theme);
+    void DrawWeekdayLetter(int weekday, float centerX, float halfWidth, const Layout& layout);
+    void DrawWeekStartToggle(int weekStart, const Layout& layout, const Theme& theme);
+    void DrawDot(D2D1_POINT_2F center, cal::DayState state, float radius, const Theme& theme);
+    void DrawToday(D2D1_POINT_2F center, float radius, float glowRadius, const Theme& theme);
     void DrawLegend(const Layout& layout, const Theme& theme);
     void CheckEndDraw(HRESULT hr);
 

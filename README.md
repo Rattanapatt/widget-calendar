@@ -38,11 +38,14 @@ The running widget locks its `.exe`, so exit it (menu → **Exit**, or
 
 - **Drag** the panel to move it (when unlocked). The position is remembered.
 - **Click** `‹` / `›` to change year.
+- **Click a month name** (Jan, Feb, …) to open the month view: big dots, one row per week.
+  There, `‹` / `›` change month, clicking the title (e.g. "March 2026") goes back to the year, and
+  the **S|M** toggle sets whether weeks start on Sunday or Monday (for both views; saved).
 - **Right-click the widget** or **click the tray icon** for the menu:
   - Lock position
   - Start with Windows
   - Liquid Glass
-  - Reset to current year
+  - Reset to current year (or month, in the month view)
   - Exit
 
 "Today" rolls over at local midnight, and is re-checked after sleep, unlock, or a clock change.
@@ -70,7 +73,7 @@ colorEmpty=#1F1F1F
 colorBackground=#0D0D0D
 
 [Calendar]
-weekStart=Sunday    ; Sunday…Saturday, or 0–6
+weekStart=Sunday    ; Sunday…Saturday, or 0–6 (the S|M toggle in month view sets this too)
 
 [Glass]
 enabled=0           ; 1 = Liquid Glass background (also in the menu)
