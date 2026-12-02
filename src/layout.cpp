@@ -48,11 +48,52 @@ Layout computeLayout(const LayoutParams& p) {
     l.legendDotRadius = l.dotRadius;
     l.legendCenterY = gridBottom + kLegendGap + kLegendHeight * 0.5f;
     l.height = gridBottom + kLegendGap + kLegendHeight + pad;
+
+    // --- Month view -----------------------------------------------------------------------------
+    // Header: wider title (e.g. "September 2026") with the arrows pushed out accordingly.
+    constexpr float kMonthTitleHalf = 72.0f;
+    constexpr float kMonthArrowOffset = kMonthTitleHalf + kArrowWidth * 0.5f + 4.0f;
+    l.monthTitle = {cx - kMonthTitleHalf, headerTop, cx + kMonthTitleHalf, headerBottom};
+    l.monthPrevArrow = {cx - kMonthArrowOffset - kArrowWidth * 0.5f, headerTop,
+                        cx - kMonthArrowOffset + kArrowWidth * 0.5f, headerBottom};
+    l.monthNextArrow = {cx + kMonthArrowOffset - kArrowWidth * 0.5f, headerTop,
+                        cx + kMonthArrowOffset + kArrowWidth * 0.5f, headerBottom};
+
+    // S|M toggle at the right end of the header.
+    constexpr float kSegmentW = 20.0f, kSegmentH = 18.0f, kSegmentGap = 2.0f;
+    const float headerMid = (headerTop + headerBottom) * 0.5f;
+    const float right = l.width - pad;
+    l.weekStartMonday = {right - kSegmentW, headerMid - kSegmentH * 0.5f, right, headerMid + kSegmentH * 0.5f};
+    l.weekStartSunday = {right - 2.0f * kSegmentW - kSegmentGap, headerMid - kSegmentH * 0.5f,
+                         right - kSegmentW - kSegmentGap, headerMid + kSegmentH * 0.5f};
+
+    // Grid: same vertical band as the year grid, room for 6 week rows. Columns may be wider than
+    // rows are tall, but not so wide that the dots float apart.
+    l.monthGridTop = l.gridTop;
+    l.monthGridBottom = gridBottom;
+    l.monthRowPitch = (gridBottom - l.gridTop) / static_cast<float>(cal::kMaxWeekRows);
+    const float availableWidth = l.width - 2.0f * pad;
+    l.monthColumnPitch =
+        std::min(availableWidth / static_cast<float>(cal::kWeekColumns), l.monthRowPitch * 2.4f);
+    l.monthGridLeft = (l.width - l.monthColumnPitch * static_cast<float>(cal::kWeekColumns)) * 0.5f;
+    l.monthDotRadius = std::min(l.monthColumnPitch, l.monthRowPitch) * 0.34f;
+    l.monthTodayRadius = l.monthDotRadius * 1.2f;
+    l.monthGlowRadius = l.monthTodayRadius * 2.2f;
     return l;
 }
 
-HitTarget hitTest(const Layout& layout, float x, float y) {
-    if (layout.prevArrow.contains(x, y)) return HitTarget::PrevYear;
-    if (layout.nextArrow.contains(x, y)) return HitTarget::NextYear;
-    return HitTarget::None;
+Hit hitTest(const Layout& layout, ViewMode view, float x, float y) {
+    if (view == ViewMode::Year) {
+        if (layout.prevArrow.contains(x, y)) return {HitTarget::Prev};
+        if (layout.nextArrow.contains(x, y)) return {HitTarget::Next};
+        for (int m = 0; m < cal::kMonths; ++m)
+            if (layout.monthLabelRect(m).contains(x, y)) return {HitTarget::MonthLabel, m + 1};
+        return {};
+    }
+    if (layout.monthPrevArrow.contains(x, y)) return {HitTarget::Prev};
+    if (layout.monthNextArrow.contains(x, y)) return {HitTarget::Next};
+    if (layout.monthTitle.contains(x, y)) return {HitTarget::Title};
+    if (layout.weekStartSunday.contains(x, y)) return {HitTarget::WeekStartSunday};
+    if (layout.weekStartMonday.contains(x, y)) return {HitTarget::WeekStartMonday};
+    return {};
 }

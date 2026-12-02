@@ -74,7 +74,7 @@ bool AppHost::Create(HINSTANCE instance) {
     instance_ = instance;
     config_ = LoadConfig();
     today_ = Today();
-    year_ = today_.year;
+    view_ = {ViewMode::Year, today_.year, today_.month};
 
     WNDCLASSEXW wc{};
     wc.cbSize = sizeof(wc);
@@ -104,7 +104,7 @@ bool AppHost::Create(HINSTANCE instance) {
 // Widget lifetime
 
 void AppHost::CreateWidget(HWND desktopHost) {
-    if (widget_) year_ = widget_->Year();
+    if (widget_) view_ = widget_->GetViewState();
     widget_.reset();  // destroys the old window quietly
 
     WidgetOptions options;
@@ -112,7 +112,7 @@ void AppHost::CreateWidget(HWND desktopHost) {
     options.position = {config_.x, config_.y};
     options.monitor = config_.monitor;
     options.locked = config_.locked;
-    options.year = year_;
+    options.view = view_;
     options.weekStart = config_.weekStart;
     options.layout = config_.layout;
     options.theme = config_.theme;
@@ -154,7 +154,7 @@ void AppHost::OnRepinTimer() {
 
 void AppHost::OnWidgetDestroyed() {
     // Called from inside the widget's WM_DESTROY: don't delete it here.
-    if (widget_) year_ = widget_->Year();
+    if (widget_) view_ = widget_->GetViewState();
     PostMessageW(hwnd_, WM_APP_WIDGET_GONE, 0, 0);
 }
 
@@ -170,20 +170,23 @@ void AppHost::OnWidgetMoved(POINT p) {
 
 void AppHost::OnWidgetContextMenu(POINT pt) { ShowMenu(pt); }
 
+void AppHost::OnWeekStartChanged(int weekStart) {
+    config_.weekStart = weekStart;
+    SaveConfig(config_);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Day rollover
 
 void AppHost::CheckDay() {
     const cal::Date now = Today();
-    if (now != today_) {
-        // Viewing the (old) current year when the year rolls over -> follow it to the new year.
-        if (now.year != today_.year && widget_ && widget_->Year() == today_.year) widget_->SetYear(now.year);
-        today_ = now;
-    }
     if (widget_) {
+        // Follows to the new year/month if it was showing the one "today" just left; redraws.
+        if (now != today_) widget_->OnDayChanged(today_, now);
         widget_->RefreshWallpaper();  // slideshow / Spotlight may have changed it meanwhile
         widget_->Redraw();            // the widget reads today's date when it renders
     }
+    today_ = now;
     ScheduleMidnight();
 }
 
@@ -199,7 +202,8 @@ void AppHost::ShowMenu(POINT pt) {
     AppendMenuW(menu, check(config_.locked), IDM_LOCK, L"Lock position");
     AppendMenuW(menu, check(IsAutostartEnabled()), IDM_AUTOSTART, L"Start with Windows");
     AppendMenuW(menu, check(config_.glass.enabled), IDM_GLASS, L"Liquid Glass");
-    AppendMenuW(menu, MF_STRING, IDM_RESET_YEAR, L"Reset to current year");
+    const bool monthView = widget_ && widget_->GetViewState().mode == ViewMode::Month;
+    AppendMenuW(menu, MF_STRING, IDM_RESET_YEAR, monthView ? L"Reset to current month" : L"Reset to current year");
     AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(menu, MF_STRING, IDM_EXIT, L"Exit");
 
@@ -227,8 +231,7 @@ void AppHost::OnCommand(UINT id) {
             SaveConfig(config_);
             break;
         case IDM_RESET_YEAR:
-            year_ = Today().year;
-            if (widget_) widget_->SetYear(year_);
+            if (widget_) widget_->ShowToday();
             break;
         case IDM_EXIT:
             DestroyWindow(hwnd_);

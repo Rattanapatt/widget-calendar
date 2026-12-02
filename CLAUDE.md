@@ -55,6 +55,18 @@ old current year, and re-arms the timer. The only other timer is the short-lived
 Grid rules: column = `(weekday(day1) - weekStart) mod 7 + day - 1`; max is 6 + 31 = 37 columns.
 Viewing a year before today's year → all Past; after → all Ahead.
 
+### Views (year / month)
+- `ViewMode { Year, Month }` + `ViewState { mode, year, month }`. `AppHost` keeps the `ViewState`
+  so it survives widget recreation; it is not persisted to config (app starts in the year view).
+- Year view: click a month label → month view. Month view (`buildMonthGrid`: 7 × 4–6 rows,
+  rows centred vertically): `‹ ›` step by month (wrapping years), click the title → year view,
+  `[S|M]` toggle sets `weekStart` for **both** views and saves it (`OnWeekStartChanged`).
+- Both views share one `Layout` and the **same panel size** (no jumping on the desktop).
+  `hitTest(layout, view, x, y)` returns a `Hit { target, month }`.
+- Day rollover: `AppWindow::OnDayChanged` follows to the new year/month only if the widget was
+  showing the period that contained the old "today". The reset menu item reads "Reset to current
+  year/month" depending on the view.
+
 ## Rendering pipeline (fixed on purpose — do not switch to GDI/layered windows)
 Window: `WS_POPUP`, `WS_EX_TOOLWINDOW | WS_EX_NOREDIRECTIONBITMAP`. Swap chain:
 `CreateSwapChainForComposition`, `DXGI_FORMAT_B8G8R8A8_UNORM`, `DXGI_ALPHA_MODE_PREMULTIPLIED`,

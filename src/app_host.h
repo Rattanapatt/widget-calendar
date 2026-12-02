@@ -38,6 +38,7 @@ private:
     void OnWidgetDestroyed() override;
     void OnWidgetMoved(POINT screenTopLeft) override;
     void OnWidgetContextMenu(POINT screenPt) override;
+    void OnWeekStartChanged(int weekStart) override;
 
     HINSTANCE instance_ = nullptr;
     HWND hwnd_ = nullptr;
@@ -47,6 +48,6 @@ private:
     TrayIcon tray_;
     Config config_;
     cal::Date today_;
-    int year_ = 2026;
+    ViewState view_;  // survives widget recreation (Explorer restarts)
     int repinAttempts_ = 0;
 };

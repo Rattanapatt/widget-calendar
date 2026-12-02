@@ -65,7 +65,12 @@ HRESULT MakeFormat(IDWriteFactory* factory, const wchar_t* family, float size, D
 
 constexpr std::array<const wchar_t*, 12> kMonthNames = {L"Jan", L"Feb", L"Mar", L"Apr", L"May", L"Jun",
                                                         L"Jul", L"Aug", L"Sep", L"Oct", L"Nov", L"Dec"};
+constexpr std::array<const wchar_t*, 12> kMonthFullNames = {
+    L"January", L"February", L"March",     L"April",   L"May",      L"June",
+    L"July",    L"August",   L"September", L"October", L"November", L"December"};
 constexpr wchar_t kWeekdayInitials[] = L"SMTWTFS";
+
+D2D1_RECT_F ToD2D(const RectF& r) { return D2D1::RectF(r.left, r.top, r.right, r.bottom); }
 
 }  // namespace
 
@@ -278,7 +283,7 @@ void Renderer::Resize(UINT widthPx, UINT heightPx, float dpi) {
 // ---------------------------------------------------------------------------------------------
 // Frame
 
-void Renderer::Render(const cal::YearGrid& grid, const Layout& layout, const Theme& theme, const GlassParams& glass,
+void Renderer::Render(const ViewModel& view, const Layout& layout, const Theme& theme, const GlassParams& glass,
                       POINT widgetScreenPos) {
     if (!dc_ && !CreateDeviceResources()) {
         DiscardDeviceResources();
@@ -286,7 +291,7 @@ void Renderer::Render(const cal::YearGrid& grid, const Layout& layout, const The
     }
 
     BackgroundPass(layout, theme, glass, widgetScreenPos);
-    ContentPass(grid, layout, theme);
+    ContentPass(view, layout, theme);
     const HRESULT hr = Present();
 
     if (deviceLost_ || hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
@@ -393,85 +398,153 @@ void Renderer::SolidPanelPass(const Layout& layout, const Theme& theme) {
     CheckEndDraw(dc_->EndDraw());
 }
 
-void Renderer::ContentPass(const cal::YearGrid& grid, const Layout& layout, const Theme& theme) {
+void Renderer::ContentPass(const ViewModel& view, const Layout& layout, const Theme& theme) {
     if (deviceLost_) return;
     dc_->BeginDraw();
     dc_->SetTransform(D2D1::Matrix3x2F::Identity());
 
-    auto rect = [](const RectF& r) { return D2D1::RectF(r.left, r.top, r.right, r.bottom); };
-
-    // Header: ‹  2026  ›
-    const std::wstring year = std::to_wstring(grid.year);
-    brush_->SetColor(Color(theme.text));
-    dc_->DrawText(year.c_str(), static_cast<UINT32>(year.size()), yearFormat_.Get(), rect(layout.yearText),
-                  brush_.Get());
-    brush_->SetColor(Color(theme.mutedText, 1.0f));
-    dc_->DrawText(L"‹", 1, arrowFormat_.Get(), rect(layout.prevArrow), brush_.Get());
-    dc_->DrawText(L"›", 1, arrowFormat_.Get(), rect(layout.nextArrow), brush_.Get());
-
-    // Weekday initials over every column.
-    const float half = layout.pitch * 0.5f;
-    for (int c = 0; c < cal::kColumns; ++c) {
-        const float x = layout.columnCenterX(c);
-        const wchar_t letter = kWeekdayInitials[cal::weekdayOfColumn(c, grid.weekStart)];
-        dc_->DrawText(&letter, 1, monoFormat_.Get(),
-                      D2D1::RectF(x - half, layout.weekdayRowTop, x + half, layout.weekdayRowBottom), brush_.Get());
-    }
-
-    // Month labels.
-    monoFormat_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
-    for (int m = 0; m < cal::kMonths; ++m) {
-        const float y = layout.rowCenterY(m);
-        const wchar_t* name = kMonthNames[static_cast<size_t>(m)];
-        dc_->DrawText(name, 3, monoFormat_.Get(),
-                      D2D1::RectF(layout.monthLabelLeft, y - half, layout.monthLabelRight, y + half), brush_.Get());
-    }
-    monoFormat_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
-
-    // Dots. "Today" is drawn last so its glow sits above neighbouring dots.
-    bool hasToday = false;
-    D2D1_POINT_2F todayCenter{};
-    for (int m = 0; m < cal::kMonths; ++m) {
-        const auto& row = grid.cells[static_cast<size_t>(m)];
-        for (int c = 0; c < cal::kColumns; ++c) {
-            const cal::Cell& cell = row[static_cast<size_t>(c)];
-            const D2D1_POINT_2F center{layout.columnCenterX(c), layout.rowCenterY(m)};
-            uint32_t color = theme.empty;
-            switch (cell.state) {
-                case cal::DayState::Empty: color = theme.empty; break;
-                case cal::DayState::Past: color = theme.past; break;
-                case cal::DayState::Ahead: color = theme.ahead; break;
-                case cal::DayState::Today:
-                    hasToday = true;
-                    todayCenter = center;
-                    continue;
-            }
-            brush_->SetColor(Color(color));
-            dc_->FillEllipse(D2D1::Ellipse(center, layout.dotRadius, layout.dotRadius), brush_.Get());
-        }
-    }
-
-    if (hasToday) {
-        const D2D1_GRADIENT_STOP stops[] = {
-            {0.0f, Color(theme.today, 0.55f)},
-            {0.45f, Color(theme.today, 0.18f)},
-            {1.0f, Color(theme.today, 0.0f)},
-        };
-        ComPtr<ID2D1GradientStopCollection> stopCollection;
-        ComPtr<ID2D1RadialGradientBrush> glow;
-        if (SUCCEEDED(dc_->CreateGradientStopCollection(stops, 3, &stopCollection)) &&
-            SUCCEEDED(dc_->CreateRadialGradientBrush(
-                D2D1::RadialGradientBrushProperties(todayCenter, D2D1::Point2F(), layout.glowRadius, layout.glowRadius),
-                stopCollection.Get(), &glow))) {
-            dc_->FillEllipse(D2D1::Ellipse(todayCenter, layout.glowRadius, layout.glowRadius), glow.Get());
-        }
-        brush_->SetColor(Color(theme.today));
-        dc_->FillEllipse(D2D1::Ellipse(todayCenter, layout.todayRadius, layout.todayRadius), brush_.Get());
-    }
-
+    if (view.mode == ViewMode::Year)
+        DrawYearView(view.year, layout, theme);
+    else
+        DrawMonthView(view.month, layout, theme);
     DrawLegend(layout, theme);
 
     CheckEndDraw(dc_->EndDraw());
+}
+
+// Title with ‹ › either side. Leaves the brush set to the muted colour.
+void Renderer::DrawHeader(const std::wstring& title, const RectF& titleRect, const RectF& prev, const RectF& next,
+                          const Theme& theme) {
+    brush_->SetColor(Color(theme.text));
+    dc_->DrawText(title.c_str(), static_cast<UINT32>(title.size()), yearFormat_.Get(), ToD2D(titleRect),
+                  brush_.Get());
+    brush_->SetColor(Color(theme.mutedText));
+    dc_->DrawText(L"‹", 1, arrowFormat_.Get(), ToD2D(prev), brush_.Get());
+    dc_->DrawText(L"›", 1, arrowFormat_.Get(), ToD2D(next), brush_.Get());
+}
+
+void Renderer::DrawWeekdayLetter(int weekday, float centerX, float halfWidth, const Layout& layout) {
+    const wchar_t letter = kWeekdayInitials[weekday];
+    dc_->DrawText(&letter, 1, monoFormat_.Get(),
+                  D2D1::RectF(centerX - halfWidth, layout.weekdayRowTop, centerX + halfWidth, layout.weekdayRowBottom),
+                  brush_.Get());
+}
+
+void Renderer::DrawDot(D2D1_POINT_2F center, cal::DayState state, float radius, const Theme& theme) {
+    uint32_t color = theme.empty;
+    switch (state) {
+        case cal::DayState::Empty: color = theme.empty; break;
+        case cal::DayState::Past: color = theme.past; break;
+        case cal::DayState::Today: color = theme.today; break;
+        case cal::DayState::Ahead: color = theme.ahead; break;
+    }
+    brush_->SetColor(Color(color));
+    dc_->FillEllipse(D2D1::Ellipse(center, radius, radius), brush_.Get());
+}
+
+// Called after all other dots so the glow sits above its neighbours.
+void Renderer::DrawToday(D2D1_POINT_2F center, float radius, float glowRadius, const Theme& theme) {
+    const D2D1_GRADIENT_STOP stops[] = {
+        {0.0f, Color(theme.today, 0.55f)},
+        {0.45f, Color(theme.today, 0.18f)},
+        {1.0f, Color(theme.today, 0.0f)},
+    };
+    ComPtr<ID2D1GradientStopCollection> stopCollection;
+    ComPtr<ID2D1RadialGradientBrush> glow;
+    if (SUCCEEDED(dc_->CreateGradientStopCollection(stops, 3, &stopCollection)) &&
+        SUCCEEDED(dc_->CreateRadialGradientBrush(
+            D2D1::RadialGradientBrushProperties(center, D2D1::Point2F(), glowRadius, glowRadius),
+            stopCollection.Get(), &glow))) {
+        dc_->FillEllipse(D2D1::Ellipse(center, glowRadius, glowRadius), glow.Get());
+    }
+    DrawDot(center, cal::DayState::Today, radius, theme);
+}
+
+void Renderer::DrawYearView(const cal::YearGrid& grid, const Layout& layout, const Theme& theme) {
+    DrawHeader(std::to_wstring(grid.year), layout.yearText, layout.prevArrow, layout.nextArrow, theme);
+
+    // Weekday initials over every column (brush is still the muted colour).
+    const float half = layout.pitch * 0.5f;
+    for (int c = 0; c < cal::kColumns; ++c)
+        DrawWeekdayLetter(cal::weekdayOfColumn(c, grid.weekStart), layout.columnCenterX(c), half, layout);
+
+    // Month labels (clicking one opens that month).
+    monoFormat_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING);
+    for (int m = 0; m < cal::kMonths; ++m)
+        dc_->DrawText(kMonthNames[static_cast<size_t>(m)], 3, monoFormat_.Get(), ToD2D(layout.monthLabelRect(m)),
+                      brush_.Get());
+    monoFormat_->SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER);
+
+    bool hasToday = false;
+    D2D1_POINT_2F todayCenter{};
+    for (int m = 0; m < cal::kMonths; ++m) {
+        for (int c = 0; c < cal::kColumns; ++c) {
+            const cal::Cell& cell = grid.cells[static_cast<size_t>(m)][static_cast<size_t>(c)];
+            const D2D1_POINT_2F center{layout.columnCenterX(c), layout.rowCenterY(m)};
+            if (cell.state == cal::DayState::Today) {
+                hasToday = true;
+                todayCenter = center;
+            } else {
+                DrawDot(center, cell.state, layout.dotRadius, theme);
+            }
+        }
+    }
+    if (hasToday) DrawToday(todayCenter, layout.todayRadius, layout.glowRadius, theme);
+}
+
+void Renderer::DrawMonthView(const cal::MonthGrid& grid, const Layout& layout, const Theme& theme) {
+    const std::wstring title =
+        std::wstring(kMonthFullNames[static_cast<size_t>(grid.month - 1)]) + L" " + std::to_wstring(grid.year);
+    DrawHeader(title, layout.monthTitle, layout.monthPrevArrow, layout.monthNextArrow, theme);
+    DrawWeekStartToggle(grid.weekStart, layout, theme);
+
+    brush_->SetColor(Color(theme.mutedText));
+    const float half = layout.monthColumnPitch * 0.5f;
+    for (int c = 0; c < cal::kWeekColumns; ++c)
+        DrawWeekdayLetter(cal::weekdayOfColumn(c, grid.weekStart), layout.monthColumnX(c), half, layout);
+
+    bool hasToday = false;
+    D2D1_POINT_2F todayCenter{};
+    for (int r = 0; r < grid.rows; ++r) {
+        for (int c = 0; c < cal::kWeekColumns; ++c) {
+            const cal::Cell& cell = grid.cells[static_cast<size_t>(r)][static_cast<size_t>(c)];
+            const D2D1_POINT_2F center{layout.monthColumnX(c), layout.monthRowY(r, grid.rows)};
+            if (cell.state == cal::DayState::Today) {
+                hasToday = true;
+                todayCenter = center;
+            } else {
+                DrawDot(center, cell.state, layout.monthDotRadius, theme);
+            }
+        }
+    }
+    if (hasToday) DrawToday(todayCenter, layout.monthTodayRadius, layout.monthGlowRadius, theme);
+}
+
+// [S|M] pill with the active week start highlighted. A week start set to Tue..Sat in the config
+// highlights neither.
+void Renderer::DrawWeekStartToggle(int weekStart, const Layout& layout, const Theme& theme) {
+    const RectF& s = layout.weekStartSunday;
+    const RectF& m = layout.weekStartMonday;
+    const float radius = s.height() * 0.5f;
+    brush_->SetColor(Color(0xFFFFFF, 0.05f));
+    dc_->FillRoundedRectangle(
+        D2D1::RoundedRect(D2D1::RectF(s.left - 2, s.top - 2, m.right + 2, m.bottom + 2), radius + 2, radius + 2),
+        brush_.Get());
+
+    struct Segment {
+        const RectF* rect;
+        wchar_t letter;
+        bool active;
+    };
+    const Segment segments[] = {{&s, L'S', weekStart == 0}, {&m, L'M', weekStart == 1}};
+    for (const Segment& seg : segments) {
+        if (seg.active) {
+            brush_->SetColor(Color(0xFFFFFF, 0.12f));
+            dc_->FillRoundedRectangle(D2D1::RoundedRect(ToD2D(*seg.rect), radius, radius), brush_.Get());
+        }
+        brush_->SetColor(Color(seg.active ? theme.text : theme.mutedText));
+        dc_->DrawText(&seg.letter, 1, monoFormat_.Get(), ToD2D(*seg.rect), brush_.Get());
+    }
 }
 
 void Renderer::DrawLegend(const Layout& layout, const Theme& theme) {

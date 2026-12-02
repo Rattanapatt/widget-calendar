@@ -15,9 +15,17 @@ public:
     virtual void OnWidgetDestroyed() = 0;              // destroyed externally (e.g. Explorer exited)
     virtual void OnWidgetMoved(POINT screenTopLeft) = 0;  // user finished dragging
     virtual void OnWidgetContextMenu(POINT screenPt) = 0;
+    virtual void OnWeekStartChanged(int weekStart) = 0;  // user clicked the S|M toggle
 
 protected:
     ~WidgetEvents() = default;
+};
+
+// Which page the widget shows. Kept by AppHost so it survives the widget being recreated.
+struct ViewState {
+    ViewMode mode = ViewMode::Year;
+    int year = 2026;
+    int month = 1;  // 1..12; used in month view
 };
 
 struct WidgetOptions {
@@ -25,7 +33,7 @@ struct WidgetOptions {
     POINT position{};      // top-left, physical screen pixels
     std::wstring monitor;  // device name; used to re-centre if position is off-screen
     bool locked = false;
-    int year = 2026;
+    ViewState view;
     int weekStart = 0;
     LayoutParams layout;
     Theme theme;
@@ -47,8 +55,10 @@ public:
     HWND Parent() const { return pinned_ && hwnd_ ? GetParent(hwnd_) : nullptr; }
     POINT ScreenTopLeft() const;
 
-    int Year() const { return year_; }
-    void SetYear(int year);
+    const ViewState& GetViewState() const { return view_; }
+    void ShowToday();  // current year (year view) or current month (month view)
+    // Day rolled over: if we were showing the period that contained the old "today", follow it.
+    void OnDayChanged(const cal::Date& before, const cal::Date& now);
     void SetLocked(bool locked) { locked_ = locked; }
     void RefreshDpi();        // re-evaluate monitor DPI (display/scale changes)
     void RefreshWallpaper();  // glass only: reload if the wallpaper/monitor under the widget changed
@@ -63,7 +73,10 @@ private:
     void Render();
     void MoveToScreen(POINT screenTopLeft);
     void EndDrag(bool commit);
-    HitTarget HitTestClient(POINT client) const;
+    Hit HitTestClient(POINT client) const;
+    bool HandleClick(const Hit& hit);  // false if nothing clickable was hit
+    void Navigate(int delta);          // ‹ / ›: by year in year view, by month in month view
+    void SetView(const ViewState& view);
     SIZE PixelSize() const;
     static cal::Date Today();
 
@@ -78,7 +91,7 @@ private:
     Theme theme_;
     GlassParams glass_;
     UINT dpi_ = USER_DEFAULT_SCREEN_DPI;
-    int year_ = 2026;
+    ViewState view_;
     int weekStart_ = 0;
     bool locked_ = false;
 

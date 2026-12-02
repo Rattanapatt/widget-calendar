@@ -58,4 +58,20 @@ YearGrid buildYearGrid(int year, const Date& today, int weekStart) {
     return grid;
 }
 
+MonthGrid buildMonthGrid(int year, int month, const Date& today, int weekStart) {
+    MonthGrid grid;
+    grid.year = year;
+    grid.month = month;
+    grid.weekStart = normalizeWeekday(weekStart);
+    const int offset = monthStartColumn(year, month, grid.weekStart);
+    const int days = daysInMonth(year, month);
+    grid.rows = (offset + days + kWeekColumns - 1) / kWeekColumns;
+    for (int d = 1; d <= days; ++d) {
+        const int index = offset + d - 1;
+        grid.cells[static_cast<size_t>(index / kWeekColumns)][static_cast<size_t>(index % kWeekColumns)] =
+            Cell{d, stateOf({year, month, d}, today)};
+    }
+    return grid;
+}
+
 }  // namespace cal

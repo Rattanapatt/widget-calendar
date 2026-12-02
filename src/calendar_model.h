@@ -30,6 +30,18 @@ struct YearGrid {
     std::array<std::array<Cell, kColumns>, kMonths> cells{};
 };
 
+// Month view: 7 weekday columns x up to 6 week rows.
+inline constexpr int kWeekColumns = 7;
+inline constexpr int kMaxWeekRows = 6;
+
+struct MonthGrid {
+    int year = 0;
+    int month = 1;      // 1..12
+    int weekStart = 0;  // 0 = Sunday ... 6 = Saturday
+    int rows = 0;       // week rows actually used (4..6)
+    std::array<std::array<Cell, kWeekColumns>, kMaxWeekRows> cells{};
+};
+
 bool isLeapYear(int year);
 int daysInMonth(int year, int month);
 int daysInYear(int year);
@@ -47,5 +59,6 @@ int weekdayOfColumn(int column, int weekStart = 0);
 DayState stateOf(const Date& date, const Date& today);
 
 YearGrid buildYearGrid(int year, const Date& today, int weekStart = 0);
+MonthGrid buildMonthGrid(int year, int month, const Date& today, int weekStart = 0);
 
 }  // namespace cal

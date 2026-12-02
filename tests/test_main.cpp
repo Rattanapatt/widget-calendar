@@ -4,6 +4,7 @@
 #include "layout.h"
 #include "wallpaper_fit.h"
 
+#include <cmath>
 #include <cstdio>
 #include <functional>
 #include <utility>
@@ -223,14 +224,113 @@ TEST(layout_geometry) {
     CHECK(l.nextArrow.left >= l.yearText.right);
 }
 
-TEST(layout_hit_test) {
+HitTarget hitAtCenter(const Layout& l, ViewMode view, const RectF& r) {
+    return hitTest(l, view, (r.left + r.right) / 2, (r.top + r.bottom) / 2).target;
+}
+
+TEST(layout_hit_test_year_view) {
     const Layout l = computeLayout({});
-    const auto mid = [](const RectF& r) { return std::pair{(r.left + r.right) / 2, (r.top + r.bottom) / 2}; };
-    auto [px, py] = mid(l.prevArrow);
-    CHECK(hitTest(l, px, py) == HitTarget::PrevYear);
-    auto [nx, ny] = mid(l.nextArrow);
-    CHECK(hitTest(l, nx, ny) == HitTarget::NextYear);
-    CHECK(hitTest(l, l.columnCenterX(10), l.rowCenterY(5)) == HitTarget::None);
+    CHECK(hitAtCenter(l, ViewMode::Year, l.prevArrow) == HitTarget::Prev);
+    CHECK(hitAtCenter(l, ViewMode::Year, l.nextArrow) == HitTarget::Next);
+    CHECK(hitTest(l, ViewMode::Year, l.columnCenterX(10), l.rowCenterY(5)).target == HitTarget::None);
+    // Month labels open that month.
+    for (int m = 0; m < cal::kMonths; ++m) {
+        const RectF r = l.monthLabelRect(m);
+        const Hit hit = hitTest(l, ViewMode::Year, (r.left + r.right) / 2, (r.top + r.bottom) / 2);
+        CHECK(hit.target == HitTarget::MonthLabel);
+        CHECK_EQ(hit.month, m + 1);
+    }
+    // Month-view-only targets are not active in the year view.
+    CHECK(hitAtCenter(l, ViewMode::Year, l.weekStartMonday) == HitTarget::None);
+}
+
+TEST(layout_hit_test_month_view) {
+    const Layout l = computeLayout({});
+    CHECK(hitAtCenter(l, ViewMode::Month, l.monthPrevArrow) == HitTarget::Prev);
+    CHECK(hitAtCenter(l, ViewMode::Month, l.monthNextArrow) == HitTarget::Next);
+    CHECK(hitAtCenter(l, ViewMode::Month, l.monthTitle) == HitTarget::Title);
+    CHECK(hitAtCenter(l, ViewMode::Month, l.weekStartSunday) == HitTarget::WeekStartSunday);
+    CHECK(hitAtCenter(l, ViewMode::Month, l.weekStartMonday) == HitTarget::WeekStartMonday);
+    // Year-view month labels are not clickable in month view.
+    CHECK(hitAtCenter(l, ViewMode::Month, l.monthLabelRect(3)) == HitTarget::None);
+}
+
+TEST(layout_month_view_geometry) {
+    const Layout l = computeLayout({});
+    // Header pieces don't overlap, and the toggle stays inside the panel padding.
+    CHECK(l.monthPrevArrow.right <= l.monthTitle.left);
+    CHECK(l.monthNextArrow.left >= l.monthTitle.right);
+    CHECK(l.weekStartSunday.right <= l.weekStartMonday.left);
+    CHECK(l.monthNextArrow.right <= l.weekStartSunday.left);
+    CHECK(l.weekStartMonday.right <= l.width);
+    // Dots fit their cells; 6 rows fit between the weekday row and the legend.
+    CHECK(l.monthDotRadius * 2 < l.monthRowPitch);
+    CHECK(l.monthDotRadius * 2 < l.monthColumnPitch);
+    CHECK(l.monthRowY(0, 6) - l.monthDotRadius >= l.weekdayRowBottom);
+    CHECK(l.monthRowY(5, 6) + l.monthDotRadius < l.legendCenterY);
+    CHECK(l.monthColumnX(0) - l.monthDotRadius >= 0.0f);
+    CHECK(l.monthColumnX(6) + l.monthDotRadius <= l.width);
+    // Fewer rows are centred in the same band.
+    const float mid6 = (l.monthRowY(0, 6) + l.monthRowY(5, 6)) / 2;
+    const float mid4 = (l.monthRowY(0, 4) + l.monthRowY(3, 4)) / 2;
+    CHECK(std::fabs(mid6 - mid4) < 0.01f);
+}
+
+TEST(month_grid_rows_and_offsets) {
+    // Feb 2026 starts on Sunday with 28 days: exactly 4 rows.
+    const auto feb = cal::buildMonthGrid(2026, 2, {2026, 12, 1});
+    CHECK_EQ(feb.rows, 4);
+    CHECK_EQ(feb.cells[0][0].day, 1);
+    CHECK_EQ(feb.cells[3][6].day, 28);
+    // Aug 2026 starts on Saturday with 31 days: 6 rows, day 1 in the last column.
+    const auto aug = cal::buildMonthGrid(2026, 8, {2026, 12, 1});
+    CHECK_EQ(aug.rows, 6);
+    CHECK_EQ(aug.cells[0][6].day, 1);
+    CHECK_EQ(aug.cells[0][5].day, 0);
+    CHECK_EQ(aug.cells[5][1].day, 31);
+    // Sep 2024 (Sunday start, 30 days): 5 rows.
+    CHECK_EQ(cal::buildMonthGrid(2024, 9, {2024, 1, 1}).rows, 5);
+    // Leap February is in the grid.
+    const auto feb24 = cal::buildMonthGrid(2024, 2, {2024, 1, 1});
+    CHECK_EQ(feb24.cells[4][4].day, 29);  // starts Thursday (col 4); 4 + 28 = 32 -> row 4, col 4
+}
+
+TEST(month_grid_week_start_monday) {
+    // Feb 2026 starts on Sunday: with a Monday week start, day 1 moves to the last column
+    // and the month needs 5 rows instead of 4.
+    const auto feb = cal::buildMonthGrid(2026, 2, {2026, 12, 1}, 1);
+    CHECK_EQ(feb.weekStart, 1);
+    CHECK_EQ(feb.rows, 5);
+    CHECK_EQ(feb.cells[0][6].day, 1);
+    CHECK_EQ(feb.cells[1][0].day, 2);
+    // Every day sits in its weekday's column.
+    for (int r = 0; r < feb.rows; ++r)
+        for (int c = 0; c < cal::kWeekColumns; ++c)
+            if (const int d = feb.cells[static_cast<size_t>(r)][static_cast<size_t>(c)].day; d != 0)
+                CHECK_EQ(cal::weekdayOf({2026, 2, d}), cal::weekdayOfColumn(c, 1));
+}
+
+TEST(month_grid_day_states) {
+    const auto dec = cal::buildMonthGrid(2026, 12, {2026, 12, 3});
+    int past = 0, today = 0, ahead = 0, empty = 0;
+    for (int r = 0; r < cal::kMaxWeekRows; ++r)
+        for (int c = 0; c < cal::kWeekColumns; ++c) {
+            const auto& cell = dec.cells[static_cast<size_t>(r)][static_cast<size_t>(c)];
+            if (cell.day == 0) {
+                CHECK(cell.state == DayState::Empty);
+                ++empty;
+            } else if (cell.state == DayState::Past) ++past;
+            else if (cell.state == DayState::Today) ++today;
+            else if (cell.state == DayState::Ahead) ++ahead;
+        }
+    CHECK_EQ(past, 2);
+    CHECK_EQ(today, 1);
+    CHECK_EQ(ahead, 28);
+    // Other months follow the year rules.
+    const auto nov = cal::buildMonthGrid(2026, 11, {2026, 12, 3});
+    CHECK(nov.cells[0][0].state == DayState::Past);  // Nov 1 2026 is a Sunday
+    const auto jan = cal::buildMonthGrid(2027, 1, {2026, 12, 3});
+    CHECK(jan.cells[0][5].state == DayState::Ahead);  // Jan 1 2027 is a Friday
 }
 
 TEST(config_colors) {
