@@ -14,6 +14,14 @@ when idle.
 > It builds cleanly at `/W4 /WX`, the unit tests pass, and the features have been tried by hand,
 > but a complete code review is still outstanding. Expect rough edges.
 
+## Download
+
+**[Download AnnualCalendar.exe](https://drive.google.com/file/d/1fD9a42TbUKZw5JGVUdbVYTqTm-U4JXgl/view?usp=sharing)** — Windows 10/11, 64-bit. No installer: just run it.
+
+The exe isn't code-signed, so Windows may show "Windows protected your PC" the first time:
+click **More info → Run anyway**. Keep the exe in a permanent folder before turning on
+"Start with Windows" (it remembers the exe's location).
+
 ## Requirements
 
 - Windows 10/11 (developed on Windows 11)
